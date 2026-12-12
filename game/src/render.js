@@ -12,6 +12,7 @@ import {
 import { cellCenter } from './world.js';
 
 export const MAZE_W = VIEW.width - PANEL_WIDTH;
+export const ZOOM = 1.42; // v2: closer camera, keeper and hedges read at a glance
 export const MAZE_H = VIEW.height - HUD_HEIGHT;
 
 export function formatTime(seconds) {
@@ -41,8 +42,8 @@ export class Renderer {
   }
 
   cameraFor(world) {
-    const viewW = MAZE_W;
-    const viewH = MAZE_H;
+    const viewW = MAZE_W / ZOOM;
+    const viewH = MAZE_H / ZOOM;
     let x = world.player.x - viewW / 2;
     let y = world.player.y - viewH / 2;
     x = world.worldWidth <= viewW ? (world.worldWidth - viewW) / 2
@@ -63,7 +64,8 @@ export class Renderer {
     ctx.beginPath();
     ctx.rect(0, HUD_HEIGHT, MAZE_W, MAZE_H);
     ctx.clip();
-    ctx.translate(-cam.x, HUD_HEIGHT - cam.y);
+    ctx.scale(ZOOM, ZOOM);
+    ctx.translate(-cam.x, HUD_HEIGHT / ZOOM - cam.y);
     this.drawGround(world);
     this.drawTrail(world);
     this.drawEmbers(world);
@@ -74,8 +76,11 @@ export class Renderer {
 
     this.drawDarkness(world, cam, screen);
     this.drawBeacon(world, cam);
-    this.drawHud(world, ui);
-    this.drawPanel(world, ui);
+    if (screen !== SCREEN_TITLE) {
+      this.drawHud(world, ui);
+      this.drawCompass(world, cam);
+      if (ui.showMap !== false) this.drawMapCard(world, ui);
+    }
     if (screen === SCREEN_TITLE) this.drawTitle(world, ui);
     if (screen === SCREEN_WIN) this.drawWin(world, ui);
     if (ui.paused) this.drawPaused();
@@ -134,7 +139,29 @@ export class Renderer {
     strokeAll(PALETTE.hedgeLit, WALL - 3, -1);
     strokeAll(PALETTE.hedgeEdge, 2.4, -3.4);
     // Leaf clusters along the crest, seeded per cell so they never shimmer.
-    ctx.fillStyle = 'rgba(120,220,150,0.5)';
+    // Flowers and berries dotted through the hedges.
+    for (const cell of maze.cells) {
+      if (!world.isCharted(cell.x, cell.y)) continue;
+      const d = world.decor[cell.y * maze.cols + cell.x];
+      const fx = cell.x * CELL + 5 + ((d * 131) % 1) * (CELL - 10);
+      const fy = cell.y * CELL + (cell.walls.n ? 0 : CELL);
+      if (d > 0.62) {
+        ctx.fillStyle = d > 0.86 ? '#ff8fb2' : '#ffd166';
+        for (let petal = 0; petal < 5; petal += 1) {
+          const a = (petal / 5) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.arc(fx + Math.cos(a) * 2.6, fy + Math.sin(a) * 2.6, 2.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#fff3c4';
+        ctx.beginPath(); ctx.arc(fx, fy, 1.7, 0, Math.PI * 2); ctx.fill();
+      } else if (d > 0.4) {
+        ctx.fillStyle = '#e84855';
+        ctx.beginPath(); ctx.arc(fx, fy, 2.3, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(fx + 5, fy + 2, 1.9, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.fillStyle = 'rgba(150,240,170,0.65)';
     for (const cell of maze.cells) {
       if (!world.isCharted(cell.x, cell.y)) continue;
       const d = world.decor[cell.y * maze.cols + cell.x];
@@ -287,7 +314,7 @@ export class Renderer {
     ctx.ellipse(0, 14, 12, 4.5, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.rotate(sway);
-    ctx.scale(p.facing * 1.28, 1.28);
+    ctx.scale(p.facing * 1.55, 1.55);
     // Coat.
     ctx.fillStyle = PALETTE.coat;
     ctx.beginPath();
@@ -355,21 +382,43 @@ export class Renderer {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+    // Fireflies drifting in the lantern light, and two moths orbiting it.
+    for (let i = 0; i < 26; i += 1) {
+      const seed = i * 137.5;
+      const fx = world.player.x + Math.sin(world.now * 0.35 + seed) * (70 + (i % 7) * 34);
+      const fy = world.player.y + Math.cos(world.now * 0.27 + seed * 1.7) * (46 + (i % 5) * 30);
+      const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(world.now * 1.8 + seed));
+      ctx.globalAlpha = twinkle * 0.8;
+      ctx.fillStyle = '#ffe9a3';
+      ctx.beginPath(); ctx.arc(fx, fy, 1.9, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    for (let m = 0; m < 2; m += 1) {
+      const a = world.now * (2.1 + m * 0.7) + m * 2.6;
+      const mx = world.player.x + Math.cos(a) * (30 + m * 13);
+      const my = world.player.y - 16 + Math.sin(a * 1.6) * 12;
+      const flap = Math.sin(world.now * 26 + m) * 0.7;
+      ctx.fillStyle = 'rgba(240,230,255,0.9)';
+      ctx.save(); ctx.translate(mx, my); ctx.rotate(flap * 0.4);
+      ctx.beginPath(); ctx.ellipse(-4.5, 0, 5.5, 3, -0.6 - flap * 0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(4.5, 0, 5.5, 3, 0.6 + flap * 0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
   }
 
   drawDarkness(world, cam, screen) {
     const dctx = this.darkness.getContext('2d');
     dctx.clearRect(0, 0, VIEW.width, VIEW.height);
     dctx.globalCompositeOperation = 'source-over';
-    const titleDim = screen === SCREEN_TITLE ? 0.34 : 0.86;
-    dctx.fillStyle = `rgba(3,6,16,${world.finished ? 0.42 : titleDim})`;
+    const titleDim = screen === SCREEN_TITLE ? 0.22 : 0.62;
+    dctx.fillStyle = `rgba(10,10,38,${world.finished ? 0.3 : titleDim})`;
     dctx.fillRect(0, HUD_HEIGHT, MAZE_W, MAZE_H);
     // Punch the lantern's hole, plus small glows at charted embers.
     dctx.globalCompositeOperation = 'destination-out';
-    const px = world.player.x - cam.x;
-    const py = HUD_HEIGHT + world.player.y - cam.y;
+    const px = (world.player.x - cam.x) * ZOOM;
+    const py = HUD_HEIGHT + (world.player.y - cam.y) * ZOOM;
     const flicker = 1 + Math.sin(world.now * 11) * 0.012 + Math.sin(world.now * 23.7) * 0.008;
-    const radius = LIGHT_RADIUS * flicker * (world.finished ? 1.35 : 1);
+    const radius = LIGHT_RADIUS * ZOOM * flicker * (world.finished ? 1.35 : 1);
     const hole = dctx.createRadialGradient(px, py, radius * 0.18, px, py, radius);
     hole.addColorStop(0, 'rgba(0,0,0,1)');
     hole.addColorStop(0.55, 'rgba(0,0,0,0.92)');
@@ -381,8 +430,8 @@ export class Renderer {
     for (const ember of world.embers) {
       if (ember.taken || !world.isCharted(ember.cellX, ember.cellY)) continue;
       const c = cellCenter(ember.cellX, ember.cellY);
-      const ex = c.x - cam.x;
-      const ey = HUD_HEIGHT + c.y - cam.y;
+      const ex = (c.x - cam.x) * ZOOM;
+      const ey = HUD_HEIGHT + (c.y - cam.y) * ZOOM;
       const g = dctx.createRadialGradient(ex, ey, 2, ex, ey, 44);
       g.addColorStop(0, 'rgba(0,0,0,0.75)');
       g.addColorStop(1, 'rgba(0,0,0,0)');
@@ -412,8 +461,8 @@ export class Renderer {
     if (world.finished) return;
     const ctx = this.ctx;
     const c = cellCenter(world.exit.x, world.exit.y);
-    const x = c.x - cam.x;
-    const y = HUD_HEIGHT + c.y - cam.y - 46;
+    const x = (c.x - cam.x) * ZOOM;
+    const y = HUD_HEIGHT + (c.y - cam.y) * ZOOM - 64;
     if (x < -60 || x > MAZE_W + 60 || y < HUD_HEIGHT - 220 || y > VIEW.height + 60) return;
     const pulse = 0.5 + Math.sin(world.now * 2.2) * 0.22;
     ctx.save();
@@ -441,140 +490,140 @@ export class Renderer {
     ctx.restore();
   }
 
+  chip(x, y, w, h) {
+    const ctx = this.ctx;
+    ctx.fillStyle = 'rgba(12,18,42,0.78)';
+    roundRect(ctx, x, y, w, h, 14);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,217,138,0.45)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+
   drawHud(world, ui) {
     const ctx = this.ctx;
-    ctx.fillStyle = '#0d1730';
-    ctx.fillRect(0, 0, MAZE_W, HUD_HEIGHT);
-    ctx.fillStyle = PALETTE.panelEdge;
-    ctx.fillRect(0, HUD_HEIGHT - 2, MAZE_W, 2);
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = PALETTE.parchment;
-    ctx.font = '600 21px Georgia, "Times New Roman", serif';
+    // Objective chip, top-left: what am I doing, how far is the lamp?
+    this.chip(16, 14, 372, 64);
     ctx.textAlign = 'left';
-    ctx.fillText(`Level ${world.levelIndex + 1} · ${world.level.name}`, 20, HUD_HEIGHT / 2 - 8);
-    ctx.font = '13px system-ui, sans-serif';
-    ctx.fillStyle = PALETTE.parchmentDim;
-    ctx.fillText(world.level.subtitle, 20, HUD_HEIGHT / 2 + 15);
+    ctx.fillStyle = '#fdf6dd';
+    ctx.font = '700 21px Georgia, serif';
+    ctx.fillText(`Level ${world.levelIndex + 1} · ${world.level.name}`, 34, 36);
+    ctx.font = '14px system-ui, sans-serif';
+    ctx.fillStyle = PALETTE.lantern;
+    ctx.fillText(world.finished ? 'The lamp is lit!' : `Relight the lighthouse — ${world.cellsToExit} cells away`, 34, 60);
+    // Route progress bar under the objective.
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    roundRect(ctx, 34, 68, 336, 5, 3);
+    ctx.fill();
+    ctx.fillStyle = PALETTE.ember;
+    roundRect(ctx, 34, 68, 336 * world.routeProgress, 5, 3);
+    ctx.fill();
 
-    const stat = (x, label, value) => {
-      ctx.textAlign = 'right';
-      ctx.font = '11px system-ui, sans-serif';
+    // Counter chips, top-centre: time / steps / embers / charted.
+    const stats = [
+      ['TIME', formatTime(world.elapsed)],
+      ['STEPS', String(world.steps)],
+      ['EMBERS', `${world.embersTaken}/${world.embers.length}`],
+      ['CHARTED', `${Math.round(world.chartedShare * 100)}%`],
+    ];
+    let x = MAZE_W / 2 - 252;
+    for (const [label, value] of stats) {
+      this.chip(x, 14, 118, 58);
+      ctx.textAlign = 'center';
+      ctx.font = '700 11px system-ui, sans-serif';
       ctx.fillStyle = PALETTE.parchmentDim;
-      ctx.fillText(label, x, HUD_HEIGHT / 2 - 13);
-      ctx.font = '700 24px system-ui, sans-serif';
-      ctx.fillStyle = PALETTE.parchment;
-      ctx.fillText(value, x, HUD_HEIGHT / 2 + 11);
-    };
-    stat(MAZE_W - 24, 'EMBERS', `${world.embersTaken} / ${world.embers.length}`);
-    stat(MAZE_W - 150, 'STEPS', String(world.steps));
-    stat(MAZE_W - 262, 'TIME', formatTime(world.elapsed));
-    stat(MAZE_W - 386, 'CHARTED', `${Math.round(world.chartedShare * 100)}%`);
+      ctx.fillText(label, x + 59, 30);
+      ctx.font = '800 25px system-ui, sans-serif';
+      ctx.fillStyle = label === 'EMBERS' ? PALETTE.ember : '#fdf6dd';
+      ctx.fillText(value, x + 59, 55);
+      x += 130;
+    }
 
     if (world.message && world.now < world.messageUntil) {
       ctx.textAlign = 'center';
-      ctx.font = '600 17px Georgia, serif';
-      const w = ctx.measureText(world.message).width + 36;
-      ctx.fillStyle = 'rgba(10,18,38,0.82)';
-      roundRect(ctx, MAZE_W / 2 - w / 2, HUD_HEIGHT + 14, w, 34, 17);
+      ctx.font = '700 19px Georgia, serif';
+      const w = ctx.measureText(world.message).width + 44;
+      ctx.fillStyle = 'rgba(12,18,42,0.85)';
+      roundRect(ctx, MAZE_W / 2 - w / 2, 88, w, 38, 19);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,217,138,0.5)';
+      ctx.strokeStyle = 'rgba(255,179,71,0.7)';
       ctx.stroke();
       ctx.fillStyle = PALETTE.lantern;
-      ctx.fillText(world.message, MAZE_W / 2, HUD_HEIGHT + 32);
+      ctx.fillText(world.message, MAZE_W / 2, 108);
     }
+    // Controls hint, bottom-left, quiet.
+    ctx.textAlign = 'left';
+    ctx.font = '13px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(232,217,176,0.75)';
+    ctx.fillText('WASD walk · Shift hurry · Click path to walk there · N map · R new maze · P pause · M mute', 18, VIEW.height - 18);
     if (ui.muted) {
       ctx.textAlign = 'right';
-      ctx.font = '12px system-ui, sans-serif';
-      ctx.fillStyle = PALETTE.parchmentDim;
-      ctx.fillText('muted (M)', MAZE_W - 24, HUD_HEIGHT + 18);
+      ctx.fillText('muted', MAZE_W - 18, VIEW.height - 18);
     }
   }
 
-  drawPanel(world, ui) {
+  /** Edge compass: an arrow on a ring pointing at the lighthouse. */
+  drawCompass(world, cam) {
+    if (world.finished) return;
     const ctx = this.ctx;
-    const x0 = MAZE_W;
-    ctx.fillStyle = PALETTE.panel;
-    ctx.fillRect(x0, 0, PANEL_WIDTH, VIEW.height);
-    ctx.fillStyle = PALETTE.panelEdge;
-    ctx.fillRect(x0, 0, 2, VIEW.height);
-    ctx.textBaseline = 'middle';
-
-    ctx.textAlign = 'left';
+    const exit = cellCenter(world.exit.x, world.exit.y);
+    const dx = exit.x - world.player.x;
+    const dy = exit.y - world.player.y;
+    const onScreen = (exit.x - cam.x) * ZOOM > 0 && (exit.x - cam.x) * ZOOM < MAZE_W
+      && (exit.y - cam.y) * ZOOM > 0 && (exit.y - cam.y) * ZOOM < MAZE_H;
+    if (onScreen) return;
+    const cx = MAZE_W - 62;
+    const cy = VIEW.height - 72;
+    const angle = Math.atan2(dy, dx);
+    ctx.fillStyle = 'rgba(12,18,42,0.78)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 40, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,243,196,0.6)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.fillStyle = PALETTE.beacon;
+    ctx.beginPath();
+    ctx.moveTo(26, 0);
+    ctx.lineTo(8, -9);
+    ctx.lineTo(12, 0);
+    ctx.lineTo(8, 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.textAlign = 'center';
+    ctx.font = '700 11px system-ui, sans-serif';
     ctx.fillStyle = PALETTE.parchment;
-    ctx.font = '700 19px Georgia, serif';
-    ctx.fillText("Keeper's journal", x0 + 22, 30);
-    ctx.font = '12.5px system-ui, sans-serif';
-    ctx.fillStyle = PALETTE.parchmentDim;
-    ctx.fillText('The map fills in where your light has been.', x0 + 22, 52);
-
-    this.drawMinimap(world, x0 + 22, 70, PANEL_WIDTH - 44, 252);
-
-    // Run ledger.
-    const rows = [
-      ['Time', `${formatTime(world.elapsed)}  (par ${formatTime(world.level.parSeconds)})`],
-      ['Steps counted', String(world.steps)],
-      ['Embers gathered', `${world.embersTaken} of ${world.embers.length}`],
-      ['Maze charted', `${Math.round(world.chartedShare * 100)}%`],
-      ['Shortest route', `${world.shortestRoute} cells`],
-      ['Best time', ui.best[world.levelIndex] ? formatTime(ui.best[world.levelIndex]) : '—'],
-    ];
-    let y = 352;
-    for (const [label, value] of rows) {
-      ctx.font = '13px system-ui, sans-serif';
-      ctx.fillStyle = PALETTE.parchmentDim;
-      ctx.textAlign = 'left';
-      ctx.fillText(label, x0 + 22, y);
-      ctx.font = '600 14.5px system-ui, sans-serif';
-      ctx.fillStyle = PALETTE.parchment;
-      ctx.textAlign = 'right';
-      ctx.fillText(value, x0 + PANEL_WIDTH - 22, y);
-      ctx.strokeStyle = 'rgba(184,166,126,0.18)';
-      ctx.beginPath();
-      ctx.moveTo(x0 + 22, y + 13);
-      ctx.lineTo(x0 + PANEL_WIDTH - 22, y + 13);
-      ctx.stroke();
-      y += 30;
-    }
-
-    // Legend.
-    y += 8;
-    ctx.textAlign = 'left';
-    ctx.font = '700 13px system-ui, sans-serif';
-    ctx.fillStyle = PALETTE.parchment;
-    ctx.fillText('LEGEND', x0 + 22, y);
-    y += 22;
-    const legend = [
-      ['#c8433c', 'You, with the lantern'],
-      ['#ffb347', 'Ember — gather them all'],
-      ['#fff3c4', 'Lighthouse — relight the lamp'],
-      ['#2e7d4f', 'Hedge wall'],
-    ];
-    for (const [colour, text] of legend) {
-      ctx.fillStyle = colour;
-      ctx.beginPath();
-      ctx.arc(x0 + 30, y, 5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.font = '13px system-ui, sans-serif';
-      ctx.fillStyle = PALETTE.parchmentDim;
-      ctx.fillText(text, x0 + 46, y);
-      y += 21;
-    }
-
-    ctx.font = '12.5px system-ui, sans-serif';
-    ctx.fillStyle = 'rgba(184,166,126,0.85)';
-    const controls = [
-      'WASD / arrows — walk    Shift — hurry',
-      'Click a path — walk there',
-      'R — new maze    P — pause    M — mute',
-      '1 · 2 · 3 — choose a level',
-    ];
-    y = VIEW.height - 78;
-    for (const line of controls) {
-      ctx.fillText(line, x0 + 22, y);
-      y += 19;
-    }
+    ctx.fillText('LAMP', cx, cy + 30);
   }
 
+  /** The journal map as a parchment card, top-right; fills as you explore. */
+  drawMapCard(world, ui) {
+    const ctx = this.ctx;
+    const w = 292;
+    const h = 232;
+    const x = MAZE_W - w - 16;
+    const y = 14;
+    ctx.fillStyle = 'rgba(16,24,52,0.86)';
+    roundRect(ctx, x, y, w, h, 16);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,217,138,0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fdf6dd';
+    ctx.font = '700 16px Georgia, serif';
+    ctx.fillText("Keeper's journal map", x + 16, y + 20);
+    ctx.font = '11.5px system-ui, sans-serif';
+    ctx.fillStyle = PALETTE.parchmentDim;
+    ctx.fillText('fills in where your light has been', x + 16, y + 38);
+    this.drawMinimap(world, x + 14, y + 48, w - 28, h - 62);
+  }
   drawMinimap(world, x, y, w, h) {
     const ctx = this.ctx;
     const { maze } = world;
@@ -650,15 +699,35 @@ export class Renderer {
 
   drawTitle(world, ui) {
     const ctx = this.ctx;
-    ctx.fillStyle = 'rgba(4,8,20,0.55)';
+    ctx.fillStyle = 'rgba(6,8,32,0.42)';
     ctx.fillRect(0, 0, MAZE_W, VIEW.height);
+    // Moon, stars, and the dark lighthouse waiting on the right.
+    for (let i = 0; i < 90; i += 1) {
+      const sx = (i * 173) % MAZE_W;
+      const sy = (i * 97) % 300;
+      ctx.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(world.now * 1.4 + i));
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(sx, sy, 2, 2);
+    }
+    ctx.globalAlpha = 1;
+    const moon = ctx.createRadialGradient(1120, 96, 8, 1120, 96, 120);
+    moon.addColorStop(0, 'rgba(255,248,214,0.95)');
+    moon.addColorStop(0.32, 'rgba(255,240,190,0.55)');
+    moon.addColorStop(1, 'rgba(255,240,190,0)');
+    ctx.fillStyle = moon;
+    ctx.beginPath(); ctx.arc(1120, 96, 120, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fdf3cf';
+    ctx.beginPath(); ctx.arc(1120, 96, 37, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(210,190,140,0.5)';
+    ctx.beginPath(); ctx.arc(1106, 84, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(1132, 108, 5, 0, Math.PI * 2); ctx.fill();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = PALETTE.lantern;
     ctx.font = '600 17px Georgia, serif';
     ctx.fillText('·  A  N I G H T - I S L A N D  M A Z E  ·', MAZE_W / 2, 118);
     ctx.fillStyle = '#fdf6dd';
-    ctx.font = '700 76px Georgia, "Times New Roman", serif';
+    ctx.font = '700 88px Georgia, "Times New Roman", serif';
     ctx.fillText('The Lantern Keeper', MAZE_W / 2, 178);
     ctx.font = 'italic 20px Georgia, serif';
     ctx.fillStyle = PALETTE.parchment;

@@ -32,6 +32,7 @@ export class World {
     for (let i = 0; i < dist.length; i += 1) if (dist[i] > dist[farthest]) farthest = i;
     this.exit = { x: farthest % level.cols, y: Math.floor(farthest / level.cols) };
     this.shortestRoute = dist[farthest];
+    this.exitDistances = distanceField(this.maze, this.exit.x, this.exit.y);
 
     this.embers = scatterEmbers(this.maze, rng, level.embers, this.start, this.exit);
     this.decorRng = makeRng(hashSeed(`decor:${level.name}:${seed}`));
@@ -62,6 +63,8 @@ export class World {
 
   get worldWidth() { return this.maze.cols * CELL; }
   get worldHeight() { return this.maze.rows * CELL; }
+  get cellsToExit() { return this.exitDistances[this.cellY * this.maze.cols + this.cellX]; }
+  get routeProgress() { return Math.max(0, Math.min(1, 1 - this.cellsToExit / Math.max(1, this.shortestRoute))); }
   get chartedShare() { return this.charted.size / (this.maze.cols * this.maze.rows); }
 
   /** Mark every cell within lantern sight of the keeper as charted. */

@@ -5,7 +5,7 @@
 import { CELL, HUD_HEIGHT, LEVELS, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN, VIEW } from './config.js';
 import { SoundBoard } from './audio.js';
 import { Input } from './input.js';
-import { MAZE_H, MAZE_W, Renderer } from './render.js';
+import { MAZE_H, MAZE_W, Renderer, ZOOM } from './render.js';
 import { stageShot } from './shots.js';
 import { World } from './world.js';
 
@@ -17,7 +17,7 @@ canvas.height = VIEW.height;
 const world = new World();
 const renderer = new Renderer(canvas);
 const sound = new SoundBoard();
-const ui = { paused: false, muted: false, best: loadBest() };
+const ui = { paused: false, muted: false, best: loadBest(), showMap: true };
 let screen = SCREEN_TITLE;
 let seed = Math.floor(Math.random() * 1_000_000) + 1;
 
@@ -77,7 +77,8 @@ function onKey(code) {
     return;
   }
   // Playing.
-  if (code === 'KeyP' || code === 'Escape') ui.paused = !ui.paused;
+  if (code === 'KeyN') ui.showMap = !ui.showMap;
+  else if (code === 'KeyP' || code === 'Escape') ui.paused = !ui.paused;
   else if (code === 'KeyR') startLevel(world.levelIndex, seed + 1);
   else if (code === 'Digit1' || code === 'Digit2' || code === 'Digit3') {
     startLevel(Number(code.slice(-1)) - 1);
@@ -112,10 +113,10 @@ function onClick(x, y) {
     startLevel(next, seed + 1);
     return;
   }
-  if (ui.paused || x >= MAZE_W || y < HUD_HEIGHT) return;
+  if (ui.paused || x >= MAZE_W) return;
   const cam = renderer.camera;
-  const cellX = Math.floor((x + cam.x) / CELL);
-  const cellY = Math.floor((y - HUD_HEIGHT + cam.y) / CELL);
+  const cellX = Math.floor((x / ZOOM + cam.x) / CELL);
+  const cellY = Math.floor(((y - HUD_HEIGHT) / ZOOM + cam.y) / CELL);
   if (cellX < 0 || cellY < 0 || cellX >= world.maze.cols || cellY >= world.maze.rows) return;
   if (world.walkToCell(cellX, cellY)) sound.click();
   else world.say('No path there through the hedges', 1.8);
