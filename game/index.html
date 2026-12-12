@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Lantern Keeper — a night-island maze</title>
+<meta name="description" content="Cross a hedge maze by lantern light, gather the scattered embers, chart your own map, and relight the lighthouse.">
+<style>
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: radial-gradient(120% 120% at 50% 0%, #101c38 0%, #060b1a 70%);
+    display: grid; place-items: center;
+  }
+  #game {
+    width: min(100vw, calc(100vh * 16 / 9));
+    aspect-ratio: 16 / 9;
+    display: block;
+    touch-action: none;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
+  }
+  /* Read aloud, never shown: the status line screen readers announce. */
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="The Lantern Keeper: walk the hedge maze with WASD or arrow keys, or click a path to walk there. Gather embers and reach the lighthouse."></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
